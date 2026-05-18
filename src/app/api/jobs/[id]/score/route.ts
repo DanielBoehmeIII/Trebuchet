@@ -34,8 +34,31 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
 
   const score = await prisma.jobFitScore.upsert({
     where: { jobId: id },
-    create: { jobId: id, ...result },
-    update: { ...result },
+    create: {
+      jobId: id,
+      profileFit: result.profileFit,
+      skillCoverage: result.skillCoverage,
+      urgency: result.urgency,
+      effort: result.effort,
+      payoff: result.payoff,
+      totalScore: result.totalScore,
+      explanation: result.explanation,
+      matchedSkills: JSON.stringify(result.matchedSkills),
+      missingSkills: JSON.stringify(result.missingSkills),
+      suggestedAngle: result.suggestedAngle,
+    },
+    update: {
+      profileFit: result.profileFit,
+      skillCoverage: result.skillCoverage,
+      urgency: result.urgency,
+      effort: result.effort,
+      payoff: result.payoff,
+      totalScore: result.totalScore,
+      explanation: result.explanation,
+      matchedSkills: JSON.stringify(result.matchedSkills),
+      missingSkills: JSON.stringify(result.missingSkills),
+      suggestedAngle: result.suggestedAngle,
+    },
   })
 
   return NextResponse.json(score)

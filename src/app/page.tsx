@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { scoreColor, truncate, formatDate } from '@/lib/utils'
-import { Briefcase, CheckSquare, Send, Clock, Plus, ArrowRight, Zap } from 'lucide-react'
+import { Briefcase, Send, Plus, ArrowRight, Zap, Search } from 'lucide-react'
 
 interface Job {
   id: string
@@ -24,26 +24,31 @@ interface Application {
   updatedAt: string
   job: { id: string; title: string; company: string }
 }
+interface JobSearch { id: string; status: string; name: string }
 
 export default function Dashboard() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [apps, setApps] = useState<Application[]>([])
+  const [searches, setSearches] = useState<JobSearch[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     Promise.all([
       fetch('/api/jobs').then(r => r.json()),
       fetch('/api/applications').then(r => r.json()),
-    ]).then(([j, a]) => {
+      fetch('/api/job-searches').then(r => r.json()),
+    ]).then(([j, a, s]) => {
       setJobs(Array.isArray(j) ? j : [])
       setApps(Array.isArray(a) ? a : [])
+      setSearches(Array.isArray(s) ? s : [])
     }).finally(() => setLoading(false))
   }, [])
 
   const totalJobs = jobs.length
   const readyToApply = apps.filter(a => a.status === 'drafting').length
   const applied = apps.filter(a => ['applied', 'messaged', 'interview', 'offer'].includes(a.status)).length
-  const followUpsDue = apps.filter(a => a.status === 'applied' || a.status === 'messaged').length
+  const activeSearches = searches.filter(s => s.status === 'active').length
+  const newlyDiscovered = jobs.filter(j => Date.now() - new Date(j.createdAt).getTime() < 7 * 24 * 60 * 60 * 1000).length
 
   const topJobs = [...jobs]
     .filter(j => j.application?.status === 'saved' || j.application?.status === 'drafting')
@@ -56,10 +61,10 @@ export default function Dashboard() {
     .slice(0, 6)
 
   const stats = [
-    { label: 'Jobs Saved', value: totalJobs, icon: Briefcase, color: 'text-blue-400' },
+    { label: 'Active Searches', value: activeSearches, icon: Search, color: 'text-blue-400' },
+    { label: 'New Jobs', value: newlyDiscovered, icon: Briefcase, color: 'text-blue-400' },
     { label: 'Ready to Apply', value: readyToApply, icon: Zap, color: 'text-yellow-400' },
     { label: 'Applied', value: applied, icon: Send, color: 'text-green-400' },
-    { label: 'Follow-ups Due', value: followUpsDue, icon: Clock, color: 'text-orange-400' },
   ]
 
   return (
@@ -88,6 +93,16 @@ export default function Dashboard() {
           </Card>
         ))}
       </div>
+
+      <Card className="mb-6 border-zinc-700">
+        <CardHeader><CardTitle>Today's Sprint</CardTitle></CardHeader>
+        <CardContent className="grid md:grid-cols-4 gap-3">
+          <Link href="/searches"><Button variant="outline" className="w-full">1. Run Searches</Button></Link>
+          <Link href="/jobs"><Button variant="outline" className="w-full">2. Review Top Jobs</Button></Link>
+          <Link href="/jobs"><Button variant="outline" className="w-full">3. Generate Apply Packs</Button></Link>
+          <Link href="/applications"><Button variant="outline" className="w-full">4. Mark Applied</Button></Link>
+        </CardContent>
+      </Card>
 
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Top Jobs */}

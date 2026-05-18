@@ -1,8 +1,13 @@
 import { cn } from '@/lib/utils'
-import { type SelectHTMLAttributes, forwardRef } from 'react'
+import { type SelectHTMLAttributes, forwardRef, type HTMLAttributes, type OptionHTMLAttributes } from 'react'
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, children, ...props }, ref) => (
+interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> {
+  onValueChange?: (value: string) => void
+  onChange?: SelectHTMLAttributes<HTMLSelectElement>['onChange']
+}
+
+export const Select = forwardRef<HTMLSelectElement, SelectProps>(
+  ({ className, children, onValueChange, onChange, ...props }, ref) => (
     <select
       ref={ref}
       className={cn(
@@ -11,6 +16,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
         'disabled:opacity-50 disabled:cursor-not-allowed',
         className
       )}
+      onChange={(event) => {
+        onChange?.(event)
+        onValueChange?.(event.target.value)
+      }}
       {...props}
     >
       {children}
@@ -18,3 +27,23 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   )
 )
 Select.displayName = 'Select'
+
+export function SelectTrigger({ children, className }: HTMLAttributes<HTMLDivElement>) {
+  return <>{children ?? <span className={className} />}</>
+}
+
+export function SelectValue() {
+  return null
+}
+
+export function SelectContent({ children }: HTMLAttributes<HTMLDivElement>) {
+  return <>{children}</>
+}
+
+interface SelectItemProps extends OptionHTMLAttributes<HTMLOptionElement> {
+  value: string
+}
+
+export function SelectItem({ children, value, ...props }: SelectItemProps) {
+  return <option value={value} {...props}>{children}</option>
+}

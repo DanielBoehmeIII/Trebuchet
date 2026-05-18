@@ -7,6 +7,8 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ─── Core Profile ────────────────────────────────────────────────────────────
+
 model UserProfile {
   id               String   @id @default(cuid())
   name             String   @default("")
@@ -24,21 +26,230 @@ model UserProfile {
   updatedAt        DateTime @updatedAt
 }
 
-model ResumeVariant {
+// ─── Documents (resumes, cover letters) ──────────────────────────────────────
+
+model Document {
+  id         String   @id @default(cuid())
+  type       String   @default("resume") // resume | cover_letter | project_note | evidence_note
+  label      String
+  filename   String   @default("")
+  mimeType   String   @default("text/plain")
+  rawText    String   @default("")
+  parsedJson String   @default("{}")
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  versions            DocumentVersion[]
+  claims              Claim[]
+  resumeEvidence      ResumeEvidence[]
+  coverTemplates      CoverLetterTemplate[]
+  packetsAsResume     ApplicationPacket[] @relation("PacketResume")
+  packetsAsCover      ApplicationPacket[] @relation("PacketCover")
+}
+
+model DocumentVersion {
+  id           String   @id @default(cuid())
+  documentId   String
+  versionType  String   @default("original") // original | tailored | edited
+  jobId        String?
+  contentJson  String   @default("{}")
+  renderedText String   @default("")
+  pdfPath      String?
+  diffJson     String   @default("[]")
+  createdAt    DateTime @default(now())
+
+  document       Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  job            JobPosting? @relation(fields: [jobId], references: [id])
+  tailoredResumes  ApplicationPacket[] @relation("PacketTailoredResume")
+  tailoredCovers   ApplicationPacket[] @relation("PacketTailoredCover")
+}
+
+model Claim {
+  id                 String   @id @default(cuid())
+  documentId         String
+  text               String
+  category           String   @default("skill") // skill | project | education | experience | achievement | tool | domain
+  sourceSpan         String   @default("")
+  confidence         Int      @default(80)
+  normalizedKeywords String   @default("[]")
+  createdAt          DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model ResumeEvidence {
+  id                 String   @id @default(cuid())
+  documentId         String
+  claimText          String
+  category           String   @default("skill") // skill | project | education | experience | achievement | domain
+  normalizedSkill    String   @default("")
+  sourceLabel        String   @default("")
+  sourceSpan         String   @default("")
+  confidence         Int      @default(80)
+  createdAt          DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model CoverLetterTemplate {
+  id                  String   @id @default(cuid())
+  documentId          String?
+  name                String
+  templateType        String
+  body                String   @default("")
+  slotsJson           String   @default("[]")
+  groundedClaimsJson  String   @default("[]")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  document Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+}
+
+// ─── Application Packet ───────────────────────────────────────────────────────
+
+model ApplicationPacket {
+  id                      String   @id @default(cuid())
+  jobId                   String   @unique
+  resumeDocumentId        String?
+  coverLetterDocumentId   String?
+  tailoredResumeVersionId String?
+  tailoredCoverVersionId  String?
+  emailNote               String   @default("")
+  outreachMessage         String   @default("")
+  tailoredResumeAngle     String   @default("")
+  topBulletsJson          String   @default("[]")
+  applicationChecklistJson String  @default("[]")
+  missingInfoJson         String   @default("[]")
+  confidenceScore         Int      @default(70)
+  reviewWarning           String   @default("Review every generated draft before sending. Trebuchet never auto-submits applications.")
+  gapAnalysisJson         String   @default("[]")
+  sourceEvidenceJson      String   @default("[]")
+  tailoringDiffJson       String   @default("[]")
+  status                  String   @default("draft") // draft | reviewed | exported | sent_manually
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  job                   JobPosting       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeDocument        Document?        @relation("PacketResume", fields: [resumeDocumentId], references: [id])
+  coverDocument         Document?        @relation("PacketCover", fields: [coverLetterDocumentId], references: [id])
+  tailoredResumeVersion DocumentVersion? @relation("PacketTailoredResume", fields: [tailoredResumeVersionId], references: [id])
+  tailoredCoverVersion  DocumentVersion? @relation("PacketTailoredCover", fields: [tailoredCoverVersionId], references: [id])
+}
+
+// ─── Job Searches ─────────────────────────────────────────────────────────────
+
+model JobSearch {
+  id               String    @id @default(cuid())
+  name             String
+  query            String
+  location         String    @default("")
+  remotePreference String    @default("any") // any | remote | hybrid | onsite
+  jobType          String    @default("internship")
+  internshipOnly   Boolean   @default(false)
+  keywords         String    @default("[]")
+  excludeKeywords  String    @default("[]")
+  targetCompanies  String    @default("[]")
+  sourceSites      String    @default("[]")
+  status           String    @default("active") // active | paused | archived
+  lastRunAt        DateTime?
+  resultCount      Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  jobs JobPosting[]
+}
+
+// ─── Job Postings ─────────────────────────────────────────────────────────────
+
+model JobPosting {
+  id               String   @id @default(cuid())
+  source           String   @default("paste")
+  url              String?
+  extractionMethod String   @default("paste") // paste | url_fetch | extension | mock_search
+  capturedAt       DateTime @default(now())
+  jobSearchId      String?
+  company          String   @default("")
+  title            String   @default("")
+  location         String?
+  employmentType   String?
+  description      String   @default("")
+  requirements     String   @default("[]")
+  keywords         String   @default("[]")
+  compensation     String?
+  deadline         String?
+  jobStatus        String   @default("saved")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  jobSearch          JobSearch?        @relation(fields: [jobSearchId], references: [id])
+  fitScore           JobFitScore?
+  generatedDocs      GeneratedDocument[]
+  contactSuggestions ContactSuggestion[]
+  application        Application?
+  applicationPacket  ApplicationPacket?
+  outreachContacts   OutreachContact[]
+  documentVersions   DocumentVersion[]
+}
+
+model JobFitScore {
   id            String   @id @default(cuid())
-  name          String
-  targetCluster String   @default("general")
-  rawText       String   @default("")
-  filePath      String?
-  skills        String   @default("[]")
-  evidenceIds   String   @default("[]")
-  version       Int      @default(1)
+  jobId         String   @unique
+  profileFit    Int      @default(0)
+  skillCoverage Int      @default(0)
+  urgency       Int      @default(0)
+  effort        Int      @default(0)
+  payoff        Int      @default(0)
+  totalScore    Int      @default(0)
+  explanation   String   @default("")
+  matchedSkills String   @default("[]")
+  missingSkills String   @default("[]")
+  suggestedAngle String  @default("")
   createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+
+  job JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+// ─── Generated Documents (cover letters, messages from old system) ────────────
+
+model GeneratedDocument {
+  id                String   @id @default(cuid())
+  jobId             String
+  resumeVariantId   String?
+  type              String
+  content           String   @default("")
+  sourceEvidenceIds String   @default("[]")
+  unsupportedClaims String   @default("[]")
+  confidence        Int      @default(70)
+  createdAt         DateTime @default(now())
+
+  job           JobPosting     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeVariant ResumeVariant? @relation(fields: [resumeVariantId], references: [id])
+}
+
+// ─── Legacy Resume Variants ───────────────────────────────────────────────────
+
+model ResumeVariant {
+  id               String   @id @default(cuid())
+  name             String
+  targetCluster    String   @default("general")
+  rawText          String   @default("")
+  filePath         String?
+  originalFilename String   @default("")
+  parsedProjects   String   @default("[]")
+  parsedEducation  String   @default("[]")
+  parsedExperience String   @default("[]")
+  skills           String   @default("[]")
+  evidenceIds      String   @default("[]")
+  version          Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   generatedDocs GeneratedDocument[]
   applications  Application[]
 }
+
+// ─── Evidence ─────────────────────────────────────────────────────────────────
 
 model EvidenceItem {
   id            String   @id @default(cuid())
@@ -52,58 +263,7 @@ model EvidenceItem {
   updatedAt     DateTime @updatedAt
 }
 
-model JobPosting {
-  id             String   @id @default(cuid())
-  source         String   @default("paste")
-  url            String?
-  company        String   @default("")
-  title          String   @default("")
-  location       String?
-  employmentType String?
-  description    String   @default("")
-  requirements   String   @default("[]")
-  keywords       String   @default("[]")
-  compensation   String?
-  deadline       String?
-  jobStatus      String   @default("saved")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  fitScore           JobFitScore?
-  generatedDocs      GeneratedDocument[]
-  contactSuggestions ContactSuggestion[]
-  application        Application?
-}
-
-model JobFitScore {
-  id            String   @id @default(cuid())
-  jobId         String   @unique
-  profileFit    Int      @default(0)
-  skillCoverage Int      @default(0)
-  urgency       Int      @default(0)
-  effort        Int      @default(0)
-  payoff        Int      @default(0)
-  totalScore    Int      @default(0)
-  explanation   String   @default("")
-  createdAt     DateTime @default(now())
-
-  job JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
-}
-
-model GeneratedDocument {
-  id                String   @id @default(cuid())
-  jobId             String
-  resumeVariantId   String?
-  type              String
-  content           String   @default("")
-  sourceEvidenceIds String   @default("[]")
-  unsupportedClaims String   @default("[]")
-  confidence        Int      @default(70)
-  createdAt         DateTime @default(now())
-
-  job          JobPosting     @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  resumeVariant ResumeVariant? @relation(fields: [resumeVariantId], references: [id])
-}
+// ─── Contact Suggestions (old system) ────────────────────────────────────────
 
 model ContactSuggestion {
   id         String   @id @default(cuid())
@@ -119,6 +279,29 @@ model ContactSuggestion {
 
   job JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
 }
+
+// ─── Outreach Contacts ────────────────────────────────────────────────────────
+
+model OutreachContact {
+  id            String   @id @default(cuid())
+  jobId         String?
+  name          String   @default("")
+  role          String   @default("")
+  company       String   @default("")
+  sourceUrl     String?
+  email         String?
+  linkedinUrl   String?
+  confidence    Int      @default(50)
+  notes         String   @default("")
+  outreachDraft String   @default("")
+  outreachSent  Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  job JobPosting? @relation(fields: [jobId], references: [id])
+}
+
+// ─── Applications ─────────────────────────────────────────────────────────────
 
 model Application {
   id               String    @id @default(cuid())

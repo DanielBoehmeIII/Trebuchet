@@ -25,6 +25,25 @@ export async function POST(req: Request) {
   }
 
   const parsed = parseJobDescription(text, url)
+  if (body.probableTitle && parsed.title === 'Unknown Role') parsed.title = body.probableTitle
+  if (body.probableCompany && parsed.company === 'Unknown Company') parsed.company = body.probableCompany
+  if (body.probableLocation && !parsed.location) parsed.location = body.probableLocation
+  const existing = url
+    ? await prisma.jobPosting.findFirst({ where: { url } })
+    : await prisma.jobPosting.findFirst({ where: { company: parsed.company, title: parsed.title } })
+  if (existing) {
+    const score = await prisma.jobFitScore.findUnique({ where: { jobId: existing.id } })
+    return NextResponse.json({
+      ok: true,
+      jobId: existing.id,
+      title: existing.title,
+      company: existing.company,
+      score: score?.totalScore,
+      alreadyImported: true,
+      dashboardUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}/jobs/${existing.id}`,
+    }, { headers: { 'Access-Control-Allow-Origin': '*' } })
+  }
+
   const profile = await prisma.userProfile.findFirst()
   const resumes = await prisma.resumeVariant.findMany()
   const allSkills = resumes.flatMap(r => safeJson<string[]>(r.skills, []))
@@ -32,6 +51,7 @@ export async function POST(req: Request) {
   const job = await prisma.jobPosting.create({
     data: {
       source: 'extension',
+      extractionMethod: 'extension',
       url: url ?? null,
       company: parsed.company,
       title: parsed.title,
@@ -43,6 +63,7 @@ export async function POST(req: Request) {
       compensation: parsed.compensation,
       deadline: parsed.deadline,
       jobStatus: 'saved',
+      capturedAt: new Date(),
     },
   })
 
@@ -67,7 +88,19 @@ export async function POST(req: Request) {
   })
 
   await prisma.jobFitScore.create({
-    data: { jobId: job.id, ...scoreData },
+    data: {
+      jobId: job.id,
+      profileFit: scoreData.profileFit,
+      skillCoverage: scoreData.skillCoverage,
+      urgency: scoreData.urgency,
+      effort: scoreData.effort,
+      payoff: scoreData.payoff,
+      totalScore: scoreData.totalScore,
+      explanation: scoreData.explanation,
+      matchedSkills: JSON.stringify(scoreData.matchedSkills),
+      missingSkills: JSON.stringify(scoreData.missingSkills),
+      suggestedAngle: scoreData.suggestedAngle,
+    },
   })
 
   await prisma.application.create({

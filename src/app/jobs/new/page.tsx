@@ -12,9 +12,11 @@ import Link from 'next/link'
 
 export default function NewJobPage() {
   const router = useRouter()
+  const [mode, setMode] = useState<'paste' | 'url'>('paste')
   const [url, setUrl] = useState('')
   const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
 
   const submit = async () => {
@@ -36,6 +38,25 @@ export default function NewJobPage() {
     } catch (e) {
       setError(String(e))
       setSaving(false)
+    }
+  }
+
+  const importUrl = async () => {
+    if (!url.trim()) { setError('Enter a URL to import.'); return }
+    setImporting(true)
+    setError('')
+    try {
+      const res = await fetch('/api/jobs/import-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? 'Import failed')
+      router.push(`/jobs/${data.jobId}`)
+    } catch (e) {
+      setError(String(e))
+      setImporting(false)
     }
   }
 
@@ -72,43 +93,67 @@ Apply by: June 15, 2025`
         </div>
       </div>
 
+      <div className="flex gap-2 mb-4">
+        <Button size="sm" variant={mode === 'paste' ? 'default' : 'outline'} onClick={() => setMode('paste')}>Paste Description</Button>
+        <Button size="sm" variant={mode === 'url' ? 'default' : 'outline'} onClick={() => setMode('url')}>Import from URL</Button>
+      </div>
+
       <Card>
         <CardHeader>
-          <CardTitle>Job Description</CardTitle>
+          <CardTitle>{mode === 'url' ? 'Import Job from URL' : 'Paste Job Description'}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div>
-            <Label>Job URL (optional)</Label>
-            <Input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://jobs.company.com/..." />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <Label>Job Description *</Label>
-              <button
-                type="button"
-                className="text-xs text-zinc-500 hover:text-zinc-300"
-                onClick={() => setDescription(EXAMPLE)}
-              >
-                Load example
-              </button>
-            </div>
-            <Textarea
-              rows={16}
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              placeholder="Paste the full job description here — title, company, requirements, responsibilities, compensation…"
-              className="font-mono text-xs"
-            />
-          </div>
+          {mode === 'url' ? (
+            <>
+              <div>
+                <Label>Job Posting URL</Label>
+                <Input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://jobs.lever.co/company/..." className="mt-1" />
+                <p className="text-xs text-zinc-500 mt-1">Trebuchet will fetch and parse the page. Works on public job boards — no logins.</p>
+              </div>
+              {error && <p className="text-sm text-red-400">{error}</p>}
+              <div className="flex items-center gap-3 pt-1">
+                <Button onClick={importUrl} disabled={importing} size="lg">
+                  {importing ? 'Importing…' : 'Import & Score'}
+                </Button>
+                <Link href="/jobs"><Button variant="ghost">Cancel</Button></Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <Label>Job URL (optional, for reference)</Label>
+                <Input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://jobs.company.com/..." />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <Label>Job Description *</Label>
+                  <button
+                    type="button"
+                    className="text-xs text-zinc-500 hover:text-zinc-300"
+                    onClick={() => setDescription(EXAMPLE)}
+                  >
+                    Load example
+                  </button>
+                </div>
+                <Textarea
+                  rows={16}
+                  value={description}
+                  onChange={e => setDescription(e.target.value)}
+                  placeholder="Paste the full job description here — title, company, requirements, responsibilities, compensation…"
+                  className="font-mono text-xs"
+                />
+              </div>
 
-          {error && <p className="text-sm text-red-400">{error}</p>}
+              {error && <p className="text-sm text-red-400">{error}</p>}
 
-          <div className="flex items-center gap-3 pt-1">
-            <Button onClick={submit} loading={saving} size="lg">
-              <Zap className="h-4 w-4" />Save &amp; Score
-            </Button>
-            <Link href="/jobs"><Button variant="ghost">Cancel</Button></Link>
-          </div>
+              <div className="flex items-center gap-3 pt-1">
+                <Button onClick={submit} loading={saving} size="lg">
+                  <Zap className="h-4 w-4" />Save &amp; Score
+                </Button>
+                <Link href="/jobs"><Button variant="ghost">Cancel</Button></Link>
+              </div>
+            </>
+          )}
 
           <div className="border-t border-zinc-800 pt-4 space-y-1.5">
             <p className="text-xs text-zinc-500 font-medium">What happens next:</p>

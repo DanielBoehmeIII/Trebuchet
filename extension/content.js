@@ -37,6 +37,54 @@
     return text.replace(/\s{3,}/g, '\n\n').trim().slice(0, 8000)
   }
 
+  function cleanLine(value) {
+    return (value || '').replace(/\s+/g, ' ').trim()
+  }
+
+  function probableTitle() {
+    const selectors = [
+      '[data-testid*="job-title"]',
+      '[class*="job-title"]',
+      '[class*="jobTitle"]',
+      'h1',
+    ]
+    for (const sel of selectors) {
+      const text = cleanLine(document.querySelector(sel)?.innerText)
+      if (text && text.length < 120) return text
+    }
+    return cleanLine(document.title.split('|')[0].split('-')[0]).slice(0, 120)
+  }
+
+  function probableCompany() {
+    const selectors = [
+      '[data-testid*="company"]',
+      '[class*="company-name"]',
+      '[class*="companyName"]',
+      'a[href*="/company/"]',
+      'a[href*="/companies/"]',
+    ]
+    for (const sel of selectors) {
+      const text = cleanLine(document.querySelector(sel)?.innerText)
+      if (text && text.length < 80) return text
+    }
+    const title = document.title.match(/\bat\s+([^|-]+)/i)
+    return cleanLine(title?.[1] || location.hostname.replace(/^www\./, '')).slice(0, 80)
+  }
+
+  function probableLocation(text) {
+    const selectors = [
+      '[data-testid*="location"]',
+      '[class*="location"]',
+      '[class*="job-location"]',
+    ]
+    for (const sel of selectors) {
+      const value = cleanLine(document.querySelector(sel)?.innerText)
+      if (value && value.length < 100) return value
+    }
+    const match = text.match(/\b(Remote|Hybrid|New York(?:, NY)?|NYC|San Francisco(?:, CA)?|Seattle|Boston|Chicago|Austin|Los Angeles|London|Toronto)\b/i)
+    return match?.[0] || ''
+  }
+
   // --- Form field detection ---
   function detectFormFields() {
     const inputs = Array.from(document.querySelectorAll('input, textarea, select'))
@@ -157,10 +205,15 @@
     if (message.type === 'EXTRACT_JOB') {
       const text = extractJobText()
       const fields = detectFormFields()
+      const selectedText = cleanLine(window.getSelection()?.toString()).slice(0, 8000)
       sendResponse({
         text,
+        selectedText,
         url: window.location.href,
         title: document.title,
+        probableTitle: probableTitle(),
+        probableCompany: probableCompany(),
+        probableLocation: probableLocation(text),
         fields,
         hasForm: fields.length > 0,
       })

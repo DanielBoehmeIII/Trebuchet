@@ -28,6 +28,9 @@ export interface FitScore {
   payoff: number
   totalScore: number
   explanation: string
+  matchedSkills: string[]
+  missingSkills: string[]
+  suggestedAngle: string
 }
 
 function loose(a: string, b: string): boolean {
@@ -153,6 +156,11 @@ export function scoreJob(input: ScoringInput): FitScore {
     payoff,
     totalScore,
     explanation: reasons.join('. '),
+    matchedSkills,
+    missingSkills: unmatchedSkills,
+    suggestedAngle: matchedSkills.length
+      ? `Lead with ${matchedSkills.slice(0, 4).join(', ')} and back it with concrete project or internship evidence.`
+      : 'Lead with the closest project evidence and be direct about gaps.',
   }
 }
 

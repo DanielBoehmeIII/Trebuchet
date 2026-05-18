@@ -39,3 +39,5 @@ prisma/dev.db-journal
 
 # uploads
 uploads/
+storage/uploads/
+storage/generated/

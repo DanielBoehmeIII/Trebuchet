@@ -20,7 +20,11 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!job) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({
     ...parseJob(job),
-    fitScore: job.fitScore,
+    fitScore: job.fitScore ? {
+      ...job.fitScore,
+      matchedSkills: safeJson<string[]>(job.fitScore.matchedSkills, []),
+      missingSkills: safeJson<string[]>(job.fitScore.missingSkills, []),
+    } : null,
     generatedDocs: job.generatedDocs.map(d => ({
       ...d,
       sourceEvidenceIds: safeJson<string[]>(d.sourceEvidenceIds, []),

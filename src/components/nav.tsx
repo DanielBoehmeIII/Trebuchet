@@ -4,14 +4,17 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard, User, FileText, Lightbulb, Briefcase,
-  CheckSquare, Settings, Target
+  CheckSquare, Settings, Target, Search, FolderOpen, Users, Mail
 } from 'lucide-react'
 
 const links = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/jobs', label: 'Jobs', icon: Briefcase },
+  { href: '/searches', label: 'Searches', icon: Search },
   { href: '/applications', label: 'Applications', icon: CheckSquare },
-  { href: '/resumes', label: 'Resumes', icon: FileText },
+  { href: '/documents', label: 'Documents', icon: FolderOpen },
+  { href: '/cover-letter-templates', label: 'Templates', icon: Mail },
+  { href: '/contacts', label: 'Contacts', icon: Users },
   { href: '/evidence', label: 'Evidence', icon: Lightbulb },
   { href: '/profile', label: 'Profile', icon: User },
   { href: '/settings', label: 'Settings', icon: Settings },

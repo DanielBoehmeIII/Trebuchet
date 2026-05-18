@@ -101,9 +101,8 @@
     }
 
     // Try to parse title/company from text
-    const lines = resp.text.split('\n').filter(l => l.trim())
-    const title = lines[0]?.slice(0, 60) || resp.title?.slice(0, 60) || 'Unknown Role'
-    const company = lines[1]?.slice(0, 40) || new URL(resp.url).hostname.replace('www.', '') || ''
+    const title = resp.probableTitle || resp.title?.slice(0, 60) || 'Unknown Role'
+    const company = resp.probableCompany || new URL(resp.url).hostname.replace('www.', '') || ''
 
     document.getElementById('detected-title').textContent = title
     document.getElementById('detected-company').textContent = company
@@ -153,7 +152,14 @@
       const result = await new Promise((resolve, reject) => {
         chrome.runtime.sendMessage({
           type: 'SAVE_JOB',
-          payload: { text: extractedJob.text, url: extractedJob.url },
+          payload: {
+            text: extractedJob.text,
+            url: extractedJob.url,
+            selectedText: extractedJob.selectedText,
+            probableTitle: extractedJob.probableTitle,
+            probableCompany: extractedJob.probableCompany,
+            probableLocation: extractedJob.probableLocation,
+          },
         }, resp => {
           if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message))
           else if (resp?.error) reject(new Error(resp.error))
@@ -182,6 +188,43 @@
     }
   })
 
+  document.getElementById('btn-save-selection').addEventListener('click', async () => {
+    if (!extractedJob?.selectedText || extractedJob.selectedText.length < 40) {
+      setStatus('Select the relevant job text on the page first.', 'warn')
+      return
+    }
+    const btn = document.getElementById('btn-save-selection')
+    btn.disabled = true
+    btn.innerHTML = '<span class="spinner"></span> Importing…'
+    try {
+      const result = await new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage({
+          type: 'SAVE_JOB',
+          payload: {
+            text: extractedJob.selectedText,
+            url: extractedJob.url,
+            selectedText: extractedJob.selectedText,
+            probableTitle: extractedJob.probableTitle,
+            probableCompany: extractedJob.probableCompany,
+            probableLocation: extractedJob.probableLocation,
+          },
+        }, resp => {
+          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message))
+          else if (resp?.error) reject(new Error(resp.error))
+          else resolve(resp)
+        })
+      })
+      savedJobId = result.jobId
+      btn.innerHTML = '✅ Imported'
+      setStatus(`Imported selected text: ${result.title}`, 'success')
+      document.getElementById('btn-fill').style.display = ''
+    } catch (err) {
+      btn.disabled = false
+      btn.innerHTML = '<span>✂</span> Import Selected Text'
+      setStatus('Failed to import selected text: ' + err.message, 'error')
+    }
+  })
+
   // Generate kit
   document.getElementById('btn-generate').addEventListener('click', async () => {
     if (!savedJobId) {
@@ -194,15 +237,15 @@
 
     try {
       const appUrl = await getAppUrl()
-      const res = await fetch(`${appUrl}/api/jobs/${savedJobId}/generate`, {
+      const res = await fetch(`${appUrl}/api/jobs/${savedJobId}/application-packet`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       })
       if (!res.ok) throw new Error(`API error ${res.status}`)
-      setStatus('Application kit ready! Open the dashboard to review.', 'success')
-      btn.innerHTML = '✅ Kit generated'
+      setStatus('Apply pack ready. Open Trebuchet to review before sending.', 'success')
+      btn.innerHTML = '✅ Apply pack ready'
     } catch (err) {
       btn.disabled = false
-      btn.innerHTML = '⚡ Generate Application Kit'
+      btn.innerHTML = '⚡ Generate Apply Pack'
       setStatus('Error: ' + err.message, 'error')
     }
   })
@@ -214,6 +257,8 @@
       return
     }
     const btn = document.getElementById('btn-fill')
+    const ok = confirm('Trebuchet can fill only safe profile fields. It will not submit anything. Review every field before continuing.')
+    if (!ok) return
     btn.disabled = true
     btn.innerHTML = '<span class="spinner"></span> Filling…'
 

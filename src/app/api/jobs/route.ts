@@ -30,6 +30,15 @@ export async function POST(req: Request) {
   const url: string | undefined = body.url
 
   const parsed = parseJobDescription(text, url)
+  const existing = url
+    ? await prisma.jobPosting.findFirst({ where: { url } })
+    : parsed.company && parsed.title
+      ? await prisma.jobPosting.findFirst({ where: { company: parsed.company, title: parsed.title } })
+      : null
+  if (existing) {
+    const full = await prisma.jobPosting.findUnique({ where: { id: existing.id }, include: { fitScore: true, application: true } })
+    return NextResponse.json(full ? { ...parseJob(full), fitScore: full.fitScore, application: full.application } : existing)
+  }
 
   // Get profile + resumes for scoring
   const profile = await prisma.userProfile.findFirst()
@@ -39,6 +48,7 @@ export async function POST(req: Request) {
   const job = await prisma.jobPosting.create({
     data: {
       source: body.source ?? 'paste',
+      extractionMethod: body.extractionMethod ?? 'pasted_text',
       url: url ?? null,
       company: body.company ?? parsed.company,
       title: body.title ?? parsed.title,
@@ -50,6 +60,7 @@ export async function POST(req: Request) {
       compensation: body.compensation ?? parsed.compensation,
       deadline: body.deadline ?? parsed.deadline,
       jobStatus: 'saved',
+      capturedAt: new Date(),
     },
   })
 
@@ -84,6 +95,9 @@ export async function POST(req: Request) {
       payoff: scoreData.payoff,
       totalScore: scoreData.totalScore,
       explanation: scoreData.explanation,
+      matchedSkills: JSON.stringify(scoreData.matchedSkills),
+      missingSkills: JSON.stringify(scoreData.missingSkills),
+      suggestedAngle: scoreData.suggestedAngle,
     },
   })
 

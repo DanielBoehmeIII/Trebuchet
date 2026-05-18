@@ -24,7 +24,10 @@ interface Job {
   employmentType?: string | null; compensation?: string | null; deadline?: string | null
   url?: string | null
   description: string; requirements: string[]; keywords: string[]; createdAt: string
-  fitScore?: { totalScore: number; profileFit: number; skillCoverage: number; urgency: number; effort: number; payoff: number; explanation: string } | null
+  fitScore?: {
+    totalScore: number; profileFit: number; skillCoverage: number; urgency: number; effort: number; payoff: number; explanation: string
+    matchedSkills: string[]; missingSkills: string[]; suggestedAngle: string
+  } | null
   generatedDocs: Doc[]
   contactSuggestions: Contact[]
   application?: { id: string; status: string; notes: string; events: Event[] } | null
@@ -187,6 +190,21 @@ export default function JobDetailPage() {
         {/* Main column */}
         <div className="space-y-5 min-w-0">
 
+          {/* Application Packet CTA */}
+          <Card className="border-green-800/50 bg-green-950/20">
+            <CardContent className="pt-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-medium text-sm text-green-300">Application Packet</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">Tailor your resume &amp; cover letter for this job, then export PDFs.</p>
+                </div>
+                <Link href={`/jobs/${id}/application-packet`}>
+                  <Button size="sm" className="bg-green-700 hover:bg-green-600">Open Packet →</Button>
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Action Kit */}
           <Card>
             <CardHeader>
@@ -272,7 +290,24 @@ export default function JobDetailPage() {
           {job.fitScore && (
             <Card>
               <CardHeader><CardTitle>Fit Score</CardTitle></CardHeader>
-              <CardContent><ScoreDisplay score={job.fitScore} /></CardContent>
+              <CardContent className="space-y-3">
+                <ScoreDisplay score={job.fitScore} />
+                {job.fitScore.suggestedAngle && (
+                  <p className="text-xs text-zinc-400 bg-zinc-800 rounded p-2">{job.fitScore.suggestedAngle}</p>
+                )}
+                {job.fitScore.matchedSkills.length > 0 && (
+                  <div>
+                    <p className="text-xs text-zinc-500 mb-1">Matched skills</p>
+                    <div className="flex flex-wrap gap-1">{job.fitScore.matchedSkills.slice(0, 8).map(s => <Badge key={s} variant="outline">{s}</Badge>)}</div>
+                  </div>
+                )}
+                {job.fitScore.missingSkills.length > 0 && (
+                  <div>
+                    <p className="text-xs text-zinc-500 mb-1">Missing skills</p>
+                    <div className="flex flex-wrap gap-1">{job.fitScore.missingSkills.slice(0, 6).map(s => <Badge key={s} variant="secondary">{s}</Badge>)}</div>
+                  </div>
+                )}
+              </CardContent>
             </Card>
           )}
 

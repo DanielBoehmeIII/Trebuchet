@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trebuchet</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <span class="logo">⚡</span>
+    <div>
+      <div class="title">Trebuchet</div>
+      <div class="subtitle" id="page-status">Detecting job page…</div>
+    </div>
+  </div>
+
+  <div id="status-bar"></div>
+
+  <div id="job-section" class="section" style="display:none">
+    <div class="label">Detected Job</div>
+    <div class="job-info">
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="flex:1;min-width:0">
+          <div class="job-title" id="detected-title">—</div>
+          <div class="job-company" id="detected-company">—</div>
+        </div>
+        <div class="score" id="job-score" style="display:none">—</div>
+      </div>
+    </div>
+    <button class="btn btn-primary" id="btn-save">
+      <span>💾</span> Save Job to Trebuchet
+    </button>
+  </div>
+
+  <div id="kit-section" class="section" style="display:none">
+    <div class="label">Application Kit</div>
+    <button class="btn btn-secondary" id="btn-generate">
+      <span>⚡</span> Generate Application Kit
+    </button>
+    <button class="btn btn-secondary" id="btn-fill" style="display:none">
+      <span>✏️</span> Fill Safe Fields
+    </button>
+    <div class="warning" id="fill-warning" style="display:none">
+      ⚠️ Review all filled fields before submitting. Trebuchet never auto-submits.
+    </div>
+  </div>
+
+  <div id="no-job-section" class="section" style="display:none">
+    <div class="empty">
+      <div style="font-size:24px;margin-bottom:8px">📋</div>
+      <div>Navigate to a job posting to save it with Trebuchet.</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <button class="btn btn-ghost" id="btn-dashboard">
+      <span>📊</span> Open Dashboard
+    </button>
+    <button class="btn btn-ghost" id="btn-jobs">
+      <span>💼</span> View All Jobs
+    </button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

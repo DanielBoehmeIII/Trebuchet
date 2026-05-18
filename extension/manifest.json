@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Trebuchet — Job Application Copilot",
+  "version": "0.1.0",
+  "description": "Save jobs, generate application kits, and autofill safe fields. Human-in-loop always.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:3000/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/jobs/*",
+        "https://jobs.lever.co/*",
+        "https://boards.greenhouse.io/*",
+        "https://jobs.ashbyhq.com/*",
+        "https://apply.workable.com/*",
+        "https://jobs.gusto.com/*",
+        "https://indeed.com/viewjob*",
+        "https://www.indeed.com/viewjob*",
+        "https://builtin.com/job/*",
+        "https://*/*/jobs/*",
+        "https://*/*/careers/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Trebuchet"
+  },
+  "options_page": "options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

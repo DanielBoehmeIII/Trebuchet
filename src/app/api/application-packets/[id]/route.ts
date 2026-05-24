@@ -14,6 +14,19 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     gapAnalysisJson: safeJson(packet.gapAnalysisJson, []),
     sourceEvidenceJson: safeJson(packet.sourceEvidenceJson, []),
     tailoringDiffJson: safeJson(packet.tailoringDiffJson, []),
+    topBulletsJson: safeJson(packet.topBulletsJson, []),
+    applicationChecklistJson: safeJson(packet.applicationChecklistJson, []),
+    missingInfoJson: safeJson(packet.missingInfoJson, []),
+    tailoredResumeVersion: packet.tailoredResumeVersion ? {
+      ...packet.tailoredResumeVersion,
+      contentJson: safeJson(packet.tailoredResumeVersion.contentJson, {}),
+      diffJson: safeJson(packet.tailoredResumeVersion.diffJson, []),
+    } : null,
+    tailoredCoverVersion: packet.tailoredCoverVersion ? {
+      ...packet.tailoredCoverVersion,
+      contentJson: safeJson(packet.tailoredCoverVersion.contentJson, {}),
+      diffJson: safeJson(packet.tailoredCoverVersion.diffJson, []),
+    } : null,
   })
 }
 

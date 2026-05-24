@@ -35,13 +35,31 @@ function hr(doc: PDFKit.PDFDocument) {
     .moveDown(0.3)
 }
 
+function safeName(s: string): string {
+  return s.trim().replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
+}
+
+export function buildPdfFilename(
+  type: 'resume' | 'cover_letter',
+  applicantName: string,
+  company: string,
+  role?: string
+): string {
+  const namePart    = safeName(applicantName || 'Applicant')
+  const companyPart = safeName(company || 'Company')
+  const rolePart    = role ? `_${safeName(role)}` : ''
+  const typePart    = type === 'resume' ? 'Resume' : 'Cover_Letter'
+  return `${namePart}_${companyPart}${rolePart}_${typePart}.pdf`
+}
+
 export async function generateResumePDF(
   renderedText: string,
   parsedJson: ParsedDocument['parsedJson'],
   jobTitle: string,
   jobCompany: string
 ): Promise<GeneratedPDF> {
-  const filename = `resume_${Date.now()}.pdf`
+  const applicantName = parsedJson.name || ''
+  const filename = buildPdfFilename('resume', applicantName, jobCompany, jobTitle)
   const { doc, path, done } = pdfStream(filename)
 
   const name = parsedJson.name || 'Your Name'
@@ -131,9 +149,11 @@ export async function generateResumePDF(
 
 export async function generateCoverLetterPDF(
   renderedText: string,
-  name: string
+  name: string,
+  jobCompany?: string,
+  jobTitle?: string
 ): Promise<GeneratedPDF> {
-  const filename = `cover_letter_${Date.now()}.pdf`
+  const filename = buildPdfFilename('cover_letter', name, jobCompany ?? 'Company', jobTitle)
   const { doc, path, done } = pdfStream(filename)
 
   const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })

@@ -20,27 +20,31 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json()
-  const search = await prisma.jobSearch.create({
-    data: {
-      name: body.name || 'Untitled Search',
-      query: body.query || '',
-      location: body.location || '',
-      remotePreference: body.remotePreference || 'any',
-      jobType: body.jobType || 'internship',
-      internshipOnly: Boolean(body.internshipOnly),
-      keywords: JSON.stringify(body.keywords ?? []),
-      excludeKeywords: JSON.stringify(body.excludeKeywords ?? []),
-      targetCompanies: JSON.stringify(body.targetCompanies ?? []),
-      sourceSites: JSON.stringify(body.sourceSites ?? []),
-      status: body.status || 'active',
-    },
-  })
-  return NextResponse.json({
-    ...search,
-    keywords: safeJson(search.keywords, []),
-    excludeKeywords: safeJson(search.excludeKeywords, []),
-    targetCompanies: safeJson(search.targetCompanies, []),
-    sourceSites: safeJson(search.sourceSites, []),
-  })
+  try {
+    const body = await req.json()
+    const search = await prisma.jobSearch.create({
+      data: {
+        name: String(body.name || 'Untitled Search').trim(),
+        query: String(body.query || '').trim(),
+        location: String(body.location || '').trim(),
+        remotePreference: body.remotePreference || 'any',
+        jobType: body.jobType || 'internship',
+        internshipOnly: Boolean(body.internshipOnly),
+        keywords: JSON.stringify(body.keywords ?? []),
+        excludeKeywords: JSON.stringify(body.excludeKeywords ?? []),
+        targetCompanies: JSON.stringify(body.targetCompanies ?? []),
+        sourceSites: JSON.stringify(body.sourceSites ?? []),
+        status: body.status || 'active',
+      },
+    })
+    return NextResponse.json({
+      ...search,
+      keywords: safeJson(search.keywords, []),
+      excludeKeywords: safeJson(search.excludeKeywords, []),
+      targetCompanies: safeJson(search.targetCompanies, []),
+      sourceSites: safeJson(search.sourceSites, []),
+    })
+  } catch (e) {
+    return NextResponse.json({ error: String(e) }, { status: 500 })
+  }
 }

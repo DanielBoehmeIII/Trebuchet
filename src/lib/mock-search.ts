@@ -1,4 +1,5 @@
 import type { ParsedJob } from './parser'
+import { locationMatches, normalizeLocation } from './location'
 
 export interface MockJobListing extends ParsedJob {
   id?: string
@@ -138,7 +139,9 @@ const MOCK_JOBS: MockJobListing[] = [
 ]
 
 function loose(a: string, b: string): boolean {
-  return a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase())
+  const na = a.toLowerCase().trim()
+  const nb = b.toLowerCase().trim()
+  return na.includes(nb) || nb.includes(na)
 }
 
 function scoreJobAgainstSearch(job: MockJobListing, search: {
@@ -171,8 +174,16 @@ function scoreJobAgainstSearch(job: MockJobListing, search: {
   }
 
   // Location preference
-  if (search.remotePreference === 'remote' && job.location?.toLowerCase().includes('remote')) score += 5
-  if (search.location && job.location && loose(job.location, search.location)) score += 3
+  const normalizedJobLocation = normalizeLocation(job.location)
+  if (search.remotePreference === 'remote') {
+    if (normalizedJobLocation.includes('remote')) score += 8
+    else return 0
+  }
+  if (search.remotePreference === 'hybrid' && !normalizedJobLocation.includes('hybrid')) score -= 1
+  if (search.location) {
+    if (locationMatches(job.location, search.location)) score += 5
+    else if (!['united states', 'usa', 'us'].includes(normalizeLocation(search.location))) return 0
+  }
 
   // Job type
   if (search.internshipOnly && job.employmentType !== 'internship') return 0

@@ -29,16 +29,17 @@ model UserProfile {
 // ─── Documents (resumes, cover letters) ──────────────────────────────────────
 
 model Document {
-  id         String   @id @default(cuid())
-  type       String   @default("resume") // resume | cover_letter | project_note | evidence_note
-  label      String
-  filename   String   @default("")
-  mimeType   String   @default("text/plain")
-  rawText    String   @default("")
-  parsedJson String   @default("{}")
-  isDefault  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id                   String   @id @default(cuid())
+  type                 String   @default("resume") // resume | COVER_LETTER | project_note | evidence_note
+  label                String
+  filename             String   @default("")
+  mimeType             String   @default("text/plain")
+  rawText              String   @default("")
+  parsedJson           String   @default("{}")
+  templateAnalysisJson String   @default("{}") // TemplateStyleProfile JSON
+  isDefault            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   versions            DocumentVersion[]
   claims              Claim[]
@@ -320,6 +321,21 @@ model Application {
   job    JobPosting     @relation(fields: [jobId], references: [id], onDelete: Cascade)
   resume ResumeVariant? @relation(fields: [selectedResumeId], references: [id])
   events ApplicationEvent[]
+}
+
+// ─── Application Question Answer Memory ──────────────────────────────────────
+
+model AnswerMemory {
+  id           String   @id @default(cuid())
+  questionType String   @default("") // why_company | why_role | behavioral | technical | availability | salary | project_explanation | general
+  questionText String   @default("")
+  answer       String   @default("")
+  wordCount    Int      @default(0)
+  jobId        String?
+  usedCount    Int      @default(0)
+  notes        String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 model ApplicationEvent {

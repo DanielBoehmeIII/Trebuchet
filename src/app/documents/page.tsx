@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { formatDate, truncate } from '@/lib/utils'
+import { DOCUMENT_TYPE_COVER_LETTER, DOCUMENT_TYPE_RESUME, isCoverLetterDocumentType, isResumeDocumentType } from '@/lib/document-types'
 
 interface Document {
   id: string
@@ -32,10 +33,11 @@ export default function DocumentsPage() {
   const [selected, setSelected] = useState<Document | null>(null)
   const [showUpload, setShowUpload] = useState(false)
   const [uploadMode, setUploadMode] = useState<UploadMode>('file')
-  const [uploadType, setUploadType] = useState('resume')
+  const [uploadType, setUploadType] = useState(DOCUMENT_TYPE_RESUME)
   const [uploadLabel, setUploadLabel] = useState('')
   const [pasteText, setPasteText] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [uploadMessage, setUploadMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [parsing, setParsing] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [typeFilter, setTypeFilter] = useState('all')
@@ -53,26 +55,49 @@ export default function DocumentsPage() {
 
   const handleFileUpload = async () => {
     const file = fileRef.current?.files?.[0]
-    if (!file) return
+    if (!file) {
+      setUploadMessage({ type: 'error', text: 'Choose a PDF, DOCX, or TXT file first.' })
+      return
+    }
     setUploading(true)
+    setUploadMessage(null)
     const form = new FormData()
     form.append('file', file)
     form.append('type', uploadType)
     form.append('label', uploadLabel || file.name)
     const res = await fetch('/api/documents/upload', { method: 'POST', body: form })
-    if (res.ok) { await load(); setShowUpload(false); setUploadLabel('') }
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) {
+      await load()
+      setUploadLabel('')
+      if (fileRef.current) fileRef.current.value = ''
+      setUploadMessage({ type: 'success', text: `${data.label ?? file.name} uploaded as ${isCoverLetterDocumentType(uploadType) ? 'Cover Letter' : 'Resume'}.` })
+      if (isCoverLetterDocumentType(uploadType)) setTypeFilter(DOCUMENT_TYPE_COVER_LETTER)
+    } else {
+      setUploadMessage({ type: 'error', text: data.error ?? 'Upload failed.' })
+    }
     setUploading(false)
   }
 
   const handlePasteUpload = async () => {
     if (!pasteText.trim()) return
     setUploading(true)
+    setUploadMessage(null)
     const res = await fetch('/api/documents/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: pasteText, type: uploadType, label: uploadLabel || `${uploadType} (pasted)` }),
     })
-    if (res.ok) { await load(); setShowUpload(false); setPasteText(''); setUploadLabel('') }
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) {
+      await load()
+      setPasteText('')
+      setUploadLabel('')
+      setUploadMessage({ type: 'success', text: `${data.label ?? 'Document'} saved as ${isCoverLetterDocumentType(uploadType) ? 'Cover Letter' : 'Resume'}.` })
+      if (isCoverLetterDocumentType(uploadType)) setTypeFilter(DOCUMENT_TYPE_COVER_LETTER)
+    } else {
+      setUploadMessage({ type: 'error', text: data.error ?? 'Save failed.' })
+    }
     setUploading(false)
   }
 
@@ -102,9 +127,9 @@ export default function DocumentsPage() {
     await load()
   }
 
-  const parsedResumes = docs.filter(d => d.type === 'resume')
-  const parsedCovers = docs.filter(d => d.type === 'cover_letter')
-  const others = docs.filter(d => d.type !== 'resume' && d.type !== 'cover_letter')
+  const parsedResumes = docs.filter(d => isResumeDocumentType(d.type))
+  const parsedCovers = docs.filter(d => isCoverLetterDocumentType(d.type))
+  const others = docs.filter(d => !isResumeDocumentType(d.type) && !isCoverLetterDocumentType(d.type))
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
@@ -128,8 +153,8 @@ export default function DocumentsPage() {
                 <Select value={uploadType} onValueChange={setUploadType}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="resume">Resume</SelectItem>
-                    <SelectItem value="cover_letter">Cover Letter</SelectItem>
+                    <SelectItem value={DOCUMENT_TYPE_RESUME}>Resume</SelectItem>
+                    <SelectItem value={DOCUMENT_TYPE_COVER_LETTER}>Cover Letter</SelectItem>
                     <SelectItem value="project_note">Project Note</SelectItem>
                     <SelectItem value="evidence_note">Evidence Note</SelectItem>
                   </SelectContent>
@@ -166,14 +191,19 @@ export default function DocumentsPage() {
                 </Button>
               </div>
             )}
+            {uploadMessage && (
+              <div className={`rounded-md border p-3 text-sm ${uploadMessage.type === 'success' ? 'border-green-700 bg-green-950/30 text-green-300' : 'border-red-700 bg-red-950/30 text-red-300'}`}>
+                {uploadMessage.text}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
       <div className="flex gap-2 mb-4">
-        {['all', 'resume', 'cover_letter'].map(f => (
+        {['all', DOCUMENT_TYPE_RESUME, DOCUMENT_TYPE_COVER_LETTER].map(f => (
           <Button key={f} size="sm" variant={typeFilter === f ? 'default' : 'outline'} onClick={() => setTypeFilter(f)}>
-            {f === 'all' ? 'All' : f === 'resume' ? 'Resumes' : 'Cover Letters'}
+            {f === 'all' ? 'All' : isResumeDocumentType(f) ? 'Resumes' : 'Cover Letters'}
           </Button>
         ))}
       </div>
@@ -203,8 +233,8 @@ export default function DocumentsPage() {
                     <p className="text-xs text-zinc-500 mt-0.5">{formatDate(doc.createdAt)}</p>
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    <Badge variant={doc.type === 'resume' ? 'default' : 'secondary'} className="text-xs">
-                      {doc.type === 'cover_letter' ? 'CL' : doc.type.slice(0, 3).toUpperCase()}
+                    <Badge variant={isResumeDocumentType(doc.type) ? 'default' : 'secondary'} className="text-xs">
+                      {isCoverLetterDocumentType(doc.type) ? 'CL' : doc.type.slice(0, 3).toUpperCase()}
                     </Badge>
                     {doc.isDefault && <Badge className="text-xs bg-green-700">Default</Badge>}
                   </div>

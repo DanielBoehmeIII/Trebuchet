@@ -23,6 +23,15 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const body = await req.json()
+  if (body.isDefault === true) {
+    const current = await prisma.document.findUnique({ where: { id } })
+    if (current) {
+      await prisma.document.updateMany({
+        where: { type: current.type, id: { not: id } },
+        data: { isDefault: false },
+      })
+    }
+  }
   const doc = await prisma.document.update({
     where: { id },
     data: {

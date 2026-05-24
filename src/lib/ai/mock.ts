@@ -17,7 +17,7 @@ ${topEvidence.length > 0 ? `My recent work demonstrates the kind of hands-on exp
 
 ${evidenceBullets}` : '[Add 2-3 specific achievements from your resume here]'}
 
-I am particularly drawn to ${job.company} because [add specific reason — product, mission, team, recent news]. The ${job.title} role aligns directly with my goal of ${profile.targetRoles.length ? `building expertise in ${profile.targetRoles[0]}` : 'growing as a developer and contributor'}.
+The ${job.title} role aligns with my background in ${topSkills} and my goal of ${profile.targetRoles.length ? `building expertise in ${profile.targetRoles[0]}` : 'growing as a developer and contributor'}.
 
 ${job.keywords.length > 0 ? `I bring practical experience with ${job.keywords.slice(0, 5).join(', ')}, which map directly to your listed requirements.` : ''}
 
@@ -36,13 +36,11 @@ export function buildMessage(data: GenerationData): string {
   const { job, profile, resume, evidence } = data
   const name = profile.name || 'Applicant'
   const topSkill = resume.skills[0] || 'software development'
-  const topProject = evidence[0]?.title || '[your top project]'
+  const topProject = evidence[0]?.title || 'projects showcasing relevant skills'
 
-  return `Hi [Name],
+  return `Hi there,
 
-I saw the ${job.title} role at ${job.company} and wanted to reach out directly — [one sentence on why this company specifically].
-
-I'm a ${profile.targetRoles[0] || 'developer'} with hands-on experience in ${topSkill}. Most recently I worked on ${topProject}${evidence[0]?.description ? ` (${evidence[0].description.slice(0, 80)}...)` : ''}.
+I saw the ${job.title} role at ${job.company} and wanted to reach out. I'm a ${profile.targetRoles[0] || 'developer'} with hands-on experience in ${topSkill}${evidence.length > 0 ? `. Most recently I worked on ${topProject}` : ''}.
 
 Would you have 15 minutes to chat this week? Happy to share more about my background or answer any questions.
 
@@ -118,9 +116,13 @@ export function buildContactSuggestions(data: GenerationData): Array<{
 export class MockProvider implements AIProvider {
   isAvailable() { return true }
   name() { return 'mock' }
+  modelName() { return 'mock' }
 
   async generateStructured(req: GenerateRequest): Promise<GenerateResponse> {
     await new Promise(r => setTimeout(r, 120))
+    if (!['cover_letter', 'message', 'resume_notes'].includes(req.task)) {
+      return { content: `[Mock output for task: ${req.task}]\n\n${req.userInput}`, provider: 'mock' }
+    }
     try {
       const data: GenerationData = JSON.parse(req.userInput)
       let content = ''

@@ -16,6 +16,7 @@ export interface AIProvider {
   generateStructured(req: GenerateRequest): Promise<GenerateResponse>
   isAvailable(): boolean
   name(): string
+  modelName(): string
 }
 
 export interface GenerationData {

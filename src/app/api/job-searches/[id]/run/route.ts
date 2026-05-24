@@ -5,9 +5,10 @@ import { runMockSearch } from '@/lib/mock-search'
 import { scoreJob } from '@/lib/scoring'
 
 export async function POST(_: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const search = await prisma.jobSearch.findUnique({ where: { id } })
-  if (!search) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  try {
+    const { id } = await params
+    const search = await prisma.jobSearch.findUnique({ where: { id } })
+    if (!search) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
   const profile = await prisma.userProfile.findFirst()
   const resumes = await prisma.document.findMany({ where: { type: 'resume' } })
@@ -122,5 +123,8 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
     data: { lastRunAt: new Date(), resultCount: created.length },
   })
 
-  return NextResponse.json({ ok: true, total: created.length, newJobs: newCount, jobIds: created })
+    return NextResponse.json({ ok: true, total: created.length, newJobs: newCount, jobIds: created })
+  } catch (e) {
+    return NextResponse.json({ error: String(e), total: 0, newJobs: 0, jobIds: [] }, { status: 500 })
+  }
 }

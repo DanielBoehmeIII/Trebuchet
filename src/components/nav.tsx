@@ -1,4 +1,5 @@
 'use client'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
@@ -22,6 +23,17 @@ const links = [
 
 export function Nav() {
   const pathname = usePathname()
+  const [aiLabel, setAiLabel] = useState('mock · mock')
+
+  useEffect(() => {
+    fetch('/api/ai/status')
+      .then(res => res.json())
+      .then(data => {
+        if (data?.provider && data?.model) setAiLabel(`${data.provider} · ${data.model}`)
+      })
+      .catch(() => {})
+  }, [])
+
   return (
     <aside className="w-56 shrink-0 bg-zinc-950 border-r border-zinc-800 flex flex-col min-h-screen">
       <div className="px-5 py-5 flex items-center gap-2 border-b border-zinc-800">
@@ -49,7 +61,7 @@ export function Nav() {
         })}
       </nav>
       <div className="px-5 py-4 border-t border-zinc-800 text-xs text-zinc-600">
-        v0.1.0 · mock mode
+        v0.1.0 · {aiLabel}
       </div>
     </aside>
   )

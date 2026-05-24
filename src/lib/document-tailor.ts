@@ -1,10 +1,18 @@
 import type { ParsedDocument } from './pdf-parser'
+import type { TemplateStyleProfile } from './generation-context'
 
 export interface TailoringInput {
   document: {
     rawText: string
     parsedJson: ParsedDocument['parsedJson']
     type: 'resume' | 'cover_letter'
+    templateStyleProfile?: TemplateStyleProfile
+  }
+  resume?: {
+    rawText: string
+    parsedJson: ParsedDocument['parsedJson']
+    claims: string[]
+    templateStyleProfile?: TemplateStyleProfile
   }
   job: {
     title: string
@@ -124,7 +132,8 @@ export function tailorResume(input: TailoringInput): TailoredDocument {
   })
 
   // Build tailored resume text
-  const tailored = buildTailoredResumeText(parsed, profile, scoredProjects.map(x => x.p), skillsReordered, job)
+  const sectionOrder = input.document.templateStyleProfile?.sectionOrder ?? []
+  const tailored = buildTailoredResumeText(parsed, profile, scoredProjects.map(x => x.p), skillsReordered, job, sectionOrder)
 
   return {
     renderedText: tailored,
@@ -141,31 +150,58 @@ export function tailorResume(input: TailoringInput): TailoredDocument {
 }
 
 export function tailorCoverLetter(input: TailoringInput): TailoredDocument {
-  const { document: doc, job, profile, evidence } = input
+  const { document: doc, job, profile, evidence, resume } = input
   const diff: TailoringDiffEntry[] = []
-  const allKeywords = [...job.keywords, ...job.title.split(' ')]
+  const resumeParsed = resume?.parsedJson ?? input.document.parsedJson
+  const allKeywords = Array.from(new Set([
+    ...job.keywords,
+    ...job.requirements.flatMap(r => r.split(/\s+/).filter(w => w.length > 3)),
+    ...job.title.split(/\s+/).filter(w => w.length > 3),
+  ]))
 
-  // Find most relevant project from evidence
-  const topEvidence = evidence
+  // Find real resume/evidence claims that overlap the job. These are the only claims we will add.
+  const evidenceClaims = evidence
     .map(e => ({ e, score: scoreItemRelevance([e.title, e.description, ...e.skills].join(' '), allKeywords) }))
-    .sort((a, b) => b.score - a.score)[0]?.e
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score)
 
-  const topProject = topEvidence ?? (input.document.parsedJson.projects?.[0]
-    ? { title: input.document.parsedJson.projects[0].name, description: input.document.parsedJson.projects[0].description, skills: input.document.parsedJson.projects[0].technologies }
+  const resumeProjects = (resumeParsed.projects ?? [])
+    .map(p => ({ p, score: scoreItemRelevance([p.name, p.description, ...p.technologies].join(' '), allKeywords) }))
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+
+  const topProject = evidenceClaims[0]?.e ?? (resumeProjects[0]?.p
+    ? { title: resumeProjects[0].p.name, description: resumeProjects[0].p.description, skills: resumeProjects[0].p.technologies }
     : null)
 
-  const topSkills = input.document.parsedJson.skills.slice(0, 4).join(', ') || 'software development'
+  const topSkills = (resumeParsed.skills ?? [])
+    .filter(skill => scoreItemRelevance(skill, allKeywords) > 0)
+    .slice(0, 5)
+  const fallbackSkills = topSkills.length ? topSkills : (resumeParsed.skills ?? []).slice(0, 4)
+  const matchedRequirements = job.requirements
+    .map(req => ({
+      req,
+      evidence: [
+        ...(resume?.claims ?? []),
+        ...(resumeParsed.experience ?? []).flatMap(exp => exp.bullets),
+        ...(resumeParsed.projects ?? []).map(p => `${p.name}: ${p.description}`),
+      ].find(claim => scoreItemRelevance(claim, req.split(/\s+/).filter(w => w.length > 3)) > 0),
+    }))
+    .filter(x => x.evidence)
+    .slice(0, 3)
 
-  // Check if the existing cover letter has placeholder text or company-specific content
-  const hasOldCompany = doc.rawText.match(/\b(?:at|@)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/)?.[1]
-  if (hasOldCompany && hasOldCompany !== job.company) {
-    diff.push({
-      action: 'replaced',
-      section: 'company references',
-      what: `Replaced "${hasOldCompany}" with "${job.company}"`,
-      reason: 'Target company updated for this application',
-    })
-  }
+  // Prefer pre-computed template style profile when available
+  const precomputed = input.document.templateStyleProfile
+  const style = precomputed
+    ? {
+        hasReference: Boolean(precomputed.estimatedWordCount > 100),
+        greeting: precomputed.greeting,
+        signoff: precomputed.signoff,
+        tone: precomputed.tone as 'direct' | 'warm' | 'formal',
+        sentenceRhythm: precomputed.sentenceRhythm as 'short' | 'balanced' | 'long',
+        contractions: precomputed.contractions,
+      }
+    : analyzeCoverLetterStyle(doc.rawText)
 
   diff.push({
     action: 'replaced',
@@ -182,6 +218,22 @@ export function tailorCoverLetter(input: TailoringInput): TailoredDocument {
       reason: `Best keyword match with job requirements`,
     })
   }
+  if (matchedRequirements.length > 0) {
+    diff.push({
+      action: 'emphasized',
+      section: 'requirements mapping',
+      what: `Mapped ${matchedRequirements.length} requirement(s) to existing resume evidence`,
+      reason: 'Only resume-backed claims are introduced',
+    })
+  }
+  if (style.hasReference) {
+    diff.push({
+      action: 'replaced',
+      section: 'voice',
+      what: `Preserved ${style.tone} tone with ${style.sentenceRhythm} sentence rhythm`,
+      reason: 'Uploaded cover letter used as style reference',
+    })
+  }
 
   const tailored = buildTailoredCoverLetterText({
     name: profile.name || 'Applicant',
@@ -191,8 +243,12 @@ export function tailorCoverLetter(input: TailoringInput): TailoredDocument {
     company: job.company,
     role: job.title,
     location: job.location || '',
-    skills: topSkills,
+    skills: fallbackSkills,
     project: topProject,
+    requirements: job.requirements,
+    matchedRequirements,
+    jobDescription: job.description || '',
+    style,
     compensation: job.compensation || '',
     originalText: doc.rawText,
   })
@@ -203,7 +259,9 @@ export function tailorCoverLetter(input: TailoringInput): TailoredDocument {
       company: job.company,
       role: job.title,
       topProject: topProject?.title,
-      topSkills,
+      topSkills: fallbackSkills,
+      styleReferenceUsed: style.hasReference,
+      matchedRequirements,
     },
     diffJson: diff,
     gapAnalysis: [],
@@ -216,7 +274,8 @@ function buildTailoredResumeText(
   profile: TailoringInput['profile'],
   projects: ParsedDocument['parsedJson']['projects'],
   skills: string[],
-  job: TailoringInput['job']
+  job: TailoringInput['job'],
+  sectionOrder: string[] = []
 ): string {
   const lines: string[] = []
 
@@ -233,70 +292,160 @@ function buildTailoredResumeText(
   lines.push(`— Tailored for: ${job.title} @ ${job.company} —`)
   lines.push('')
 
-  // Education
-  if (parsed.education.length > 0) {
-    lines.push('EDUCATION')
-    for (const e of parsed.education) {
-      lines.push(`${e.institution || e.degree}${e.year ? ` — ${e.year}` : ''}${e.gpa ? ` | GPA ${e.gpa}` : ''}`)
-    }
-    lines.push('')
-  }
+  // Determine section render order: respect template's detected order, fall back to sensible default
+  const defaultOrder = ['education', 'skills', 'experience', 'projects', 'awards']
+  const order = sectionOrder.length > 0 ? sectionOrder : defaultOrder
 
-  // Skills (reordered)
-  if (skills.length > 0) {
-    lines.push('SKILLS')
-    lines.push(skills.join(' · '))
-    lines.push('')
-  }
-
-  // Projects (reordered by relevance)
-  if (projects.length > 0) {
-    lines.push('PROJECTS')
-    for (const p of projects.slice(0, 4)) {
-      lines.push(`• ${p.name}${p.technologies.length > 0 ? ` (${p.technologies.join(', ')})` : ''}`)
-      if (p.description) lines.push(`  ${p.description.slice(0, 150)}`)
-    }
-    lines.push('')
-  }
-
-  // Experience
-  if (parsed.experience.length > 0) {
-    lines.push('EXPERIENCE')
-    for (const e of parsed.experience) {
-      lines.push(`${e.title} | ${e.company} | ${e.dates}`)
-      for (const b of e.bullets.slice(0, 4)) {
-        lines.push(`• ${b}`)
+  function renderSection(section: string) {
+    if (section === 'education' && parsed.education.length > 0) {
+      lines.push('EDUCATION')
+      for (const e of parsed.education) {
+        lines.push(`${e.institution || e.degree}${e.year ? ` — ${e.year}` : ''}${e.gpa ? ` | GPA ${e.gpa}` : ''}`)
       }
+      lines.push('')
     }
+    if (section === 'skills' && skills.length > 0) {
+      lines.push('SKILLS')
+      lines.push(skills.join(' · '))
+      lines.push('')
+    }
+    if (section === 'projects' && projects.length > 0) {
+      lines.push('PROJECTS')
+      for (const p of projects.slice(0, 4)) {
+        lines.push(`• ${p.name}${p.technologies.length > 0 ? ` (${p.technologies.join(', ')})` : ''}`)
+        if (p.description) lines.push(`  ${p.description.slice(0, 150)}`)
+      }
+      lines.push('')
+    }
+    if (section === 'experience' && parsed.experience.length > 0) {
+      lines.push('EXPERIENCE')
+      for (const e of parsed.experience) {
+        lines.push(`${e.title} | ${e.company} | ${e.dates}`)
+        for (const b of e.bullets.slice(0, 4)) {
+          lines.push(`• ${b}`)
+        }
+      }
+      lines.push('')
+    }
+    if (section === 'awards' && parsed.awards.length > 0) {
+      lines.push('AWARDS & ACTIVITIES')
+      for (const a of parsed.awards) {
+        lines.push(`• ${a.title}${a.description ? ': ' + a.description.slice(0, 120) : ''}`)
+      }
+      lines.push('')
+    }
+  }
+
+  const rendered = new Set<string>()
+  for (const section of order) {
+    if (!rendered.has(section)) {
+      renderSection(section)
+      rendered.add(section)
+    }
+  }
+  // Render anything missed
+  for (const section of defaultOrder) {
+    if (!rendered.has(section)) renderSection(section)
   }
 
   return lines.join('\n')
 }
 
+function analyzeCoverLetterStyle(text: string): {
+  hasReference: boolean
+  greeting: string
+  signoff: string
+  tone: 'direct' | 'warm' | 'formal'
+  sentenceRhythm: 'short' | 'balanced' | 'long'
+  contractions: boolean
+} {
+  const trimmed = text.trim()
+  const sentences = trimmed.match(/[^.!?]+[.!?]+/g) ?? []
+  const wordsPerSentence = sentences.length
+    ? sentences.reduce((sum, s) => sum + s.split(/\s+/).filter(Boolean).length, 0) / sentences.length
+    : 18
+  const greeting = trimmed.match(/Dear\s+[^\n,]+,?/i)?.[0] ?? 'Dear Hiring Team,'
+  const signoff = trimmed.match(/(?:Sincerely|Best regards|Regards|Thank you|Thanks),?/i)?.[0] ?? 'Best regards,'
+  const contractions = /\b(?:I'm|I've|I'd|you're|it's|that's|can't|don't)\b/i.test(trimmed)
+  const formalSignals = /\btherefore|furthermore|I am writing to express\b/i.test(trimmed)
+  const warmSignals = /\bexcited|drawn|love|appreciate|thank\b/i.test(trimmed)
+
+  return {
+    hasReference: trimmed.length > 120,
+    greeting,
+    signoff,
+    tone: formalSignals ? 'formal' : warmSignals ? 'warm' : 'direct',
+    sentenceRhythm: wordsPerSentence < 14 ? 'short' : wordsPerSentence > 24 ? 'long' : 'balanced',
+    contractions,
+  }
+}
+
+function sentence(text: string, style: ReturnType<typeof analyzeCoverLetterStyle>) {
+  if (style.contractions) {
+    return text
+      .replace(/\bI am\b/g, "I'm")
+      .replace(/\bI would\b/g, "I'd")
+      .replace(/\bI have\b/g, "I've")
+  }
+  return text
+    .replace(/\bI'm\b/g, 'I am')
+    .replace(/\bI'd\b/g, 'I would')
+    .replace(/\bI've\b/g, 'I have')
+}
+
 function buildTailoredCoverLetterText(ctx: {
   name: string; email: string; linkedin: string; github: string
-  company: string; role: string; location: string; skills: string
+  company: string; role: string; location: string; skills: string[]
   project: { title: string; description: string; skills: string[] } | null
+  requirements: string[]
+  matchedRequirements: Array<{ req: string; evidence?: string }>
+  jobDescription: string
+  style: ReturnType<typeof analyzeCoverLetterStyle>
   compensation: string; originalText: string
 }): string {
   const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
   const proj = ctx.project
+  const jobFocus = ctx.requirements[0] || ctx.jobDescription.split(/[.\n]/).find(s => s.trim().length > 30)?.trim() || ctx.role
+  const skillsText = ctx.skills.join(', ') || 'the technical foundation reflected in my resume'
+  const projectSentence = proj
+    ? sentence(`One example I would carry into this role is ${proj.title}${proj.description ? `, where ${proj.description.slice(0, 180).trim()}` : ''}.`, ctx.style)
+    : sentence('The strongest examples I would bring forward are already in my resume, and I would rather keep the draft specific than add unsupported claims.', ctx.style)
+  const requirementSentence = ctx.matchedRequirements.length
+    ? sentence(`Your description emphasizes ${jobFocus}; my resume-backed experience connects most directly through ${ctx.matchedRequirements.map(m => m.evidence).filter(Boolean).slice(0, 2).join(' and ')}.`, ctx.style)
+    : sentence(`Your description emphasizes ${jobFocus}, so I kept this draft focused on the resume evidence that is closest to that work without adding new claims.`, ctx.style)
+  const interestSentence = sentence(`I am interested in the ${ctx.role} role at ${ctx.company} because it lines up with the kind of work already reflected in my background: ${skillsText}.`, ctx.style)
 
-  // Try to preserve the original voice — use the original paragraphs if available and just slot in new content
-  // If original letter exists and is long enough, use it as base with substitutions
-  if (ctx.originalText && ctx.originalText.length > 200) {
-    let text = ctx.originalText
-    // Replace company/role references
-    text = text.replace(/\b(?:at|to|with)\s+\[?[A-Z][a-zA-Z\s,'.&-]{3,50}(?:\]|(?=[\s,.]))/g, match => {
-      if (/company|organization|firm|startup|team/i.test(match)) return match
-      return `at ${ctx.company}`
-    })
-    // Replace role references
-    text = text.replace(/\b(?:position|role|opportunity|job)\s+(?:of\s+)?[^\n.,]{10,60}/i, `${ctx.role} position at ${ctx.company}`)
-    return `${ctx.name}\n${ctx.email}\n${today}\n\nDear Hiring Team at ${ctx.company},\n\n${text.trim()}\n\nBest regards,\n${ctx.name}`
+  if (ctx.style.hasReference) {
+    const greeting = /hiring team/i.test(ctx.style.greeting)
+      ? `Dear Hiring Team at ${ctx.company},`
+      : `Dear ${ctx.company} Hiring Team,`
+    const paragraphs = ctx.style.sentenceRhythm === 'short'
+      ? [
+          interestSentence,
+          `${projectSentence} ${requirementSentence}`,
+          sentence('I would be glad to discuss how that experience fits the team and where I can contribute quickly.', ctx.style),
+        ]
+      : [
+          `${interestSentence} I kept the emphasis close to my actual resume rather than stretching beyond it.`,
+          `${projectSentence} ${requirementSentence}`,
+          sentence(`Thank you for considering my application. I would welcome the chance to talk through the role and learn more about the work at ${ctx.company}.`, ctx.style),
+        ]
+
+    return `${ctx.name}
+${ctx.email}${ctx.linkedin ? '\n' + ctx.linkedin : ''}${ctx.github ? '\n' + ctx.github : ''}
+
+${today}
+
+${greeting}
+
+${paragraphs.join('\n\n')}
+
+${ctx.style.signoff.replace(/,$/, '')},
+${ctx.name}`.replace(/\n{3,}/g, '\n\n').trim()
   }
 
-  // Fresh cover letter grounded in the parsed data
+  // Fresh cover letter grounded in the parsed data. This path is intentionally conservative
+  // because there is no uploaded cover letter voice reference.
   return `${ctx.name}
 ${ctx.email}${ctx.linkedin ? '\n' + ctx.linkedin : ''}${ctx.github ? '\n' + ctx.github : ''}
 
@@ -304,13 +453,13 @@ ${today}
 
 Dear Hiring Team at ${ctx.company},
 
-I am writing to express my strong interest in the ${ctx.role} position at ${ctx.company}. My background in ${ctx.skills} positions me to contribute meaningfully from day one.
+I am interested in the ${ctx.role} position at ${ctx.company}. My background includes ${skillsText}, and I kept this draft limited to experience already present in my resume.
 
-${proj ? `Most recently, I built ${proj.title}: ${proj.description.slice(0, 200).trim()}. This work gave me direct hands-on experience with ${proj.skills.slice(0, 3).join(', ')}, which aligns with what you're looking for.` : '[Add your strongest relevant project or experience here]'}
+${projectSentence}
 
-I'm particularly drawn to ${ctx.company} because [add one specific reason — a product you use, a mission you believe in, a recent announcement]. ${ctx.location ? `The ${ctx.location} role fits my search criteria and I'm excited about the team's work.` : ''}
+${requirementSentence}
 
-I'd love to connect and learn more about the team. Thank you for your time.
+Thank you for your time. I would appreciate the chance to discuss how my experience fits the team.
 
 Best regards,
 ${ctx.name}`

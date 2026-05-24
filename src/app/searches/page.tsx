@@ -33,6 +33,7 @@ interface RunResult {
   total: number
   newJobs: number
   jobIds: string[]
+  error?: string
 }
 
 export default function SearchesPage() {
@@ -41,6 +42,7 @@ export default function SearchesPage() {
   const [showNew, setShowNew] = useState(false)
   const [running, setRunning] = useState<string | null>(null)
   const [runResult, setRunResult] = useState<{ id: string; result: RunResult } | null>(null)
+  const [error, setError] = useState('')
   const [form, setForm] = useState({
     name: '',
     query: '',
@@ -56,7 +58,12 @@ export default function SearchesPage() {
 
   const load = async () => {
     const res = await fetch('/api/job-searches')
-    setSearches(await res.json())
+    if (res.ok) {
+      setSearches(await res.json())
+      setError('')
+    } else {
+      setError('Could not load searches.')
+    }
     setLoading(false)
   }
 
@@ -67,11 +74,16 @@ export default function SearchesPage() {
     const excludeKeywords = form.excludeKeywords.split(',').map(k => k.trim()).filter(Boolean)
     const targetCompanies = form.targetCompanies.split(',').map(k => k.trim()).filter(Boolean)
     const sourceSites = form.sourceSites.split(',').map(k => k.trim()).filter(Boolean)
-    await fetch('/api/job-searches', {
+    const res = await fetch('/api/job-searches', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...form, keywords, excludeKeywords, targetCompanies, sourceSites }),
     })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      setError(data.error ?? 'Could not create search.')
+      return
+    }
     setShowNew(false)
     setForm({ name: '', query: '', location: '', remotePreference: 'any', jobType: 'internship', internshipOnly: true, keywords: '', excludeKeywords: '', targetCompanies: '', sourceSites: 'mock' })
     await load()
@@ -81,9 +93,10 @@ export default function SearchesPage() {
     setRunning(id)
     setRunResult(null)
     const res = await fetch(`/api/job-searches/${id}/run`, { method: 'POST' })
-    const data = await res.json()
+    const data = await res.json().catch(() => ({ error: 'Search failed.' }))
     setRunResult({ id, result: data })
-    await load()
+    if (res.ok) await load()
+    else setError(data.error ?? 'Search failed.')
     setRunning(null)
   }
 
@@ -170,6 +183,12 @@ export default function SearchesPage() {
         </Card>
       )}
 
+      {error && (
+        <div className="mb-4 rounded-md border border-red-700 bg-red-950/30 p-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+
       {loading ? (
         <p className="text-zinc-500 text-sm">Loading…</p>
       ) : searches.length === 0 ? (
@@ -205,8 +224,8 @@ export default function SearchesPage() {
                     </div>
 
                     {runResult?.id === s.id && (
-                      <div className="mt-2 p-2 rounded bg-zinc-800 text-xs text-green-400">
-                        Run complete: {runResult.result.newJobs} new jobs added ({runResult.result.total} total matches)
+                      <div className={`mt-2 p-2 rounded bg-zinc-800 text-xs ${runResult.result.error ? 'text-red-400' : 'text-green-400'}`}>
+                        {runResult.result.error ? runResult.result.error : `Run complete: ${runResult.result.newJobs} new jobs added (${runResult.result.total} total matches)`}
                         {runResult.result.newJobs > 0 && (
                           <Link href="/jobs" className="ml-2 underline text-blue-400">View jobs →</Link>
                         )}

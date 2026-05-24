@@ -23,7 +23,10 @@
       <div style="display:flex;align-items:center;gap:8px">
         <div style="flex:1;min-width:0">
           <div class="job-title" id="detected-title">—</div>
-          <div class="job-company" id="detected-company">—</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <div class="job-company" id="detected-company">—</div>
+            <div class="site-badge" id="detected-site" style="display:none"></div>
+          </div>
         </div>
         <div class="score" id="job-score" style="display:none">—</div>
       </div>
@@ -47,6 +50,11 @@
     <div class="warning" id="fill-warning" style="display:none">
       ⚠️ Review all filled fields before submitting. Trebuchet never auto-submits.
     </div>
+  </div>
+
+  <div id="questions-section" class="section" style="display:none">
+    <div class="label">Application Questions <span id="q-count" class="q-count"></span></div>
+    <div id="questions-list"></div>
   </div>
 
   <div id="no-job-section" class="section" style="display:none">

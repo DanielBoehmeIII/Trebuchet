@@ -1,4 +1,4 @@
-// Trebuchet popup script
+// Trebuchet popup script — v0.2.0
 ;(function () {
   'use strict'
 
@@ -8,10 +8,14 @@
   let extractedJob = null
   let savedJobId = null
   let profile = null
+  let appUrl = DEFAULT_APP_URL
 
   function getAppUrl() {
     return new Promise(resolve => {
-      chrome.storage.sync.get(['appUrl'], result => resolve(result.appUrl || DEFAULT_APP_URL))
+      chrome.storage.sync.get(['appUrl'], result => {
+        appUrl = result.appUrl || DEFAULT_APP_URL
+        resolve(appUrl)
+      })
     })
   }
 
@@ -36,7 +40,12 @@
     if (el) el.style.display = show ? '' : 'none'
   }
 
+  function esc(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+  }
+
   async function init() {
+    const url = await getAppUrl()
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     currentTab = tab
 
@@ -55,15 +64,13 @@
 
     // Inject content script if not already there
     try {
-      const result = await chrome.scripting.executeScript({
+      await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: () => typeof chrome !== 'undefined' && window.__trebuchetReady,
       })
 
-      // Extract job text
       chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_JOB' }, (resp) => {
         if (chrome.runtime.lastError || !resp) {
-          // Try injecting content script manually
           chrome.scripting.executeScript({
             target: { tabId: tab.id },
             files: ['content.js'],
@@ -94,31 +101,132 @@
 
     extractedJob = resp
 
-    if (!resp.text || resp.text.length < 100) {
+    // Support both new (description) and legacy (text) field names
+    const bodyText = resp.description || resp.text || ''
+    if (!bodyText || bodyText.length < 100) {
       setPageStatus('No job found on this page')
       showSection('no-job-section', true)
       return
     }
 
-    // Try to parse title/company from text
-    const title = resp.probableTitle || resp.title?.slice(0, 60) || 'Unknown Role'
-    const company = resp.probableCompany || new URL(resp.url).hostname.replace('www.', '') || ''
+    const title   = resp.title || resp.probableTitle || 'Unknown Role'
+    const company = resp.company || resp.probableCompany || new URL(resp.url).hostname.replace('www.', '') || ''
+    const site    = resp.site
 
-    document.getElementById('detected-title').textContent = title
-    document.getElementById('detected-company').textContent = company
+    document.getElementById('detected-title').textContent = title.slice(0, 60)
+    document.getElementById('detected-company').textContent = company.slice(0, 50)
+
+    if (site && site !== 'generic') {
+      const badge = document.getElementById('detected-site')
+      badge.textContent = site
+      badge.style.display = ''
+    }
 
     setPageStatus('Job page detected')
     showSection('job-section', true)
     showSection('kit-section', true)
 
-    // Check if already saved
+    // Show detected application questions
+    if (resp.hasQuestions && resp.questions?.length) {
+      renderQuestions(resp.questions)
+      showSection('questions-section', true)
+    }
+
     checkSavedJob(resp.url)
+  }
+
+  function renderQuestions(questions) {
+    const list = document.getElementById('questions-list')
+    document.getElementById('q-count').textContent = `(${questions.length})`
+    list.innerHTML = ''
+
+    questions.forEach((q, i) => {
+      const card = document.createElement('div')
+      card.className = 'q-card'
+      card.id = `q-card-${i}`
+      card.innerHTML = `
+        <div class="q-label">${esc(q.label)}</div>
+        <div class="q-row">
+          <button class="btn btn-secondary q-btn-answer" data-index="${i}" data-label="${esc(q.label)}">
+            <span>✨</span> Get Answer
+          </button>
+        </div>
+      `
+      list.appendChild(card)
+    })
+
+    list.querySelectorAll('.q-btn-answer').forEach(btn => {
+      btn.addEventListener('click', handleAnswerQuestion)
+    })
+  }
+
+  async function handleAnswerQuestion(e) {
+    const btn = e.currentTarget
+    const idx = btn.dataset.index
+    const label = btn.dataset.label
+    const card = document.getElementById(`q-card-${idx}`)
+
+    btn.disabled = true
+    btn.innerHTML = '<span class="spinner"></span> Answering…'
+
+    try {
+      const res = await fetch(`${appUrl}/api/application-questions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: label,
+          jobId: savedJobId || '',
+          wordLimit: 100,
+        }),
+      })
+
+      if (!res.ok) throw new Error(`API ${res.status}`)
+      const data = await res.json()
+      const answer = data.answer || ''
+
+      // Replace the button row with the answer + copy button
+      const row = card.querySelector('.q-row')
+      row.innerHTML = `
+        <div style="flex:1">
+          <div class="q-answer" id="q-answer-${idx}">${esc(answer)}</div>
+          <div class="q-row" style="margin-top:6px">
+            <button class="btn btn-secondary" id="q-copy-${idx}"><span>📋</span> Copy</button>
+            <button class="btn btn-ghost q-btn-retry" data-index="${idx}" data-label="${esc(label)}"><span>↺</span> Retry</button>
+          </div>
+        </div>
+      `
+
+      document.getElementById(`q-copy-${idx}`).addEventListener('click', () => {
+        navigator.clipboard.writeText(answer).then(() => {
+          const copyBtn = document.getElementById(`q-copy-${idx}`)
+          copyBtn.innerHTML = '<span>✅</span> Copied'
+          setTimeout(() => { copyBtn.innerHTML = '<span>📋</span> Copy' }, 1500)
+        })
+      })
+
+      card.querySelector('.q-btn-retry').addEventListener('click', (ev) => {
+        // Reset card to show answer button again
+        card.innerHTML = `
+          <div class="q-label">${esc(label)}</div>
+          <div class="q-row">
+            <button class="btn btn-secondary q-btn-answer" data-index="${idx}" data-label="${esc(label)}">
+              <span>✨</span> Get Answer
+            </button>
+          </div>
+        `
+        card.querySelector('.q-btn-answer').addEventListener('click', handleAnswerQuestion)
+      })
+
+    } catch (err) {
+      btn.disabled = false
+      btn.innerHTML = '<span>✨</span> Get Answer'
+      setStatus('Could not get answer: ' + err.message + ' — Is the app running?', 'error')
+    }
   }
 
   async function checkSavedJob(url) {
     if (!url) return
     try {
-      const appUrl = await getAppUrl()
       const res = await fetch(`${appUrl}/api/jobs`)
       if (!res.ok) return
       const jobs = await res.json()
@@ -153,12 +261,17 @@
         chrome.runtime.sendMessage({
           type: 'SAVE_JOB',
           payload: {
-            text: extractedJob.text,
+            // Send new field names; save-job route accepts both description and text
+            description: extractedJob.description || extractedJob.text || '',
+            text: extractedJob.description || extractedJob.text || '',
             url: extractedJob.url,
-            selectedText: extractedJob.selectedText,
-            probableTitle: extractedJob.probableTitle,
-            probableCompany: extractedJob.probableCompany,
-            probableLocation: extractedJob.probableLocation,
+            title: extractedJob.title || extractedJob.probableTitle,
+            company: extractedJob.company || extractedJob.probableCompany,
+            location: extractedJob.location || extractedJob.probableLocation,
+            // Legacy fallback fields the route also reads
+            probableTitle: extractedJob.title || extractedJob.probableTitle,
+            probableCompany: extractedJob.company || extractedJob.probableCompany,
+            probableLocation: extractedJob.location || extractedJob.probableLocation,
           },
         }, resp => {
           if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message))
@@ -201,12 +314,12 @@
         chrome.runtime.sendMessage({
           type: 'SAVE_JOB',
           payload: {
+            description: extractedJob.selectedText,
             text: extractedJob.selectedText,
             url: extractedJob.url,
-            selectedText: extractedJob.selectedText,
-            probableTitle: extractedJob.probableTitle,
-            probableCompany: extractedJob.probableCompany,
-            probableLocation: extractedJob.probableLocation,
+            probableTitle: extractedJob.title || extractedJob.probableTitle,
+            probableCompany: extractedJob.company || extractedJob.probableCompany,
+            probableLocation: extractedJob.location || extractedJob.probableLocation,
           },
         }, resp => {
           if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message))
@@ -221,7 +334,7 @@
     } catch (err) {
       btn.disabled = false
       btn.innerHTML = '<span>✂</span> Import Selected Text'
-      setStatus('Failed to import selected text: ' + err.message, 'error')
+      setStatus('Failed to import: ' + err.message, 'error')
     }
   })
 
@@ -236,7 +349,6 @@
     btn.innerHTML = '<span class="spinner"></span> Generating…'
 
     try {
-      const appUrl = await getAppUrl()
       const res = await fetch(`${appUrl}/api/jobs/${savedJobId}/application-packet`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       })
@@ -250,30 +362,29 @@
     }
   })
 
-  // Autofill safe fields
+  // Autofill safe fields — overlay is shown by content.js, no confirm() needed here
   document.getElementById('btn-fill').addEventListener('click', async () => {
     if (!profile) {
       setStatus('Profile not loaded. Make sure the app is running.', 'warn')
       return
     }
     const btn = document.getElementById('btn-fill')
-    const ok = confirm('Trebuchet can fill only safe profile fields. It will not submit anything. Review every field before continuing.')
-    if (!ok) return
     btn.disabled = true
     btn.innerHTML = '<span class="spinner"></span> Filling…'
 
     chrome.tabs.sendMessage(currentTab.id, { type: 'AUTOFILL', profile }, (resp) => {
+      btn.disabled = false
+      btn.innerHTML = '✏️ Fill Safe Fields'
+
       if (chrome.runtime.lastError || !resp) {
-        btn.disabled = false
-        btn.innerHTML = '✏️ Fill Safe Fields'
         setStatus('Could not fill fields on this page.', 'error')
         return
       }
-      btn.disabled = false
-      btn.innerHTML = '✏️ Fill Safe Fields'
       if (resp.filled > 0) {
         setStatus(`Filled ${resp.filled} field${resp.filled > 1 ? 's' : ''}. Review before submitting.`, 'success')
         document.getElementById('fill-warning').style.display = ''
+      } else if (resp.cancelled) {
+        setStatus('Fill cancelled.', 'info')
       } else {
         setStatus('No safe fields found on this page.', 'info')
       }

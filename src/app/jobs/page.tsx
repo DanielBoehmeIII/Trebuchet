@@ -25,9 +25,11 @@ export default function JobsPage() {
     fetch('/api/jobs').then(r => r.json()).then(j => { setJobs(Array.isArray(j) ? j : []); setLoading(false) })
   }, [])
 
-  const filtered = jobs.filter(j =>
-    !search || j.title.toLowerCase().includes(search.toLowerCase()) || j.company.toLowerCase().includes(search.toLowerCase())
-  )
+  const filtered = jobs.filter(j => {
+    const q = search.toLowerCase().trim()
+    if (!q) return true
+    return [j.title, j.company, j.location ?? ''].some(value => value.toLowerCase().includes(q))
+  })
 
   const sorted = [...filtered].sort((a, b) => (b.fitScore?.totalScore ?? 0) - (a.fitScore?.totalScore ?? 0))
 
@@ -43,7 +45,7 @@ export default function JobsPage() {
 
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-        <Input className="pl-9" placeholder="Search by title or company…" value={search} onChange={e => setSearch(e.target.value)} />
+        <Input className="pl-9" placeholder="Search by title, company, or location..." value={search} onChange={e => setSearch(e.target.value)} />
       </div>
 
       {loading ? (

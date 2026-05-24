@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { safeJson } from '@/lib/utils'
-import { generateApplicationKit } from '@/lib/tailoring'
+import { AIProviderGenerationError, generateApplicationKit, type GeneratedKit } from '@/lib/tailoring'
 import { pickBestResume } from '@/lib/scoring'
 import type { GenerationData } from '@/lib/ai/types'
 
@@ -71,7 +71,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     })),
   }
 
-  const kit = await generateApplicationKit(generationData)
+  let kit: GeneratedKit
+  try {
+    kit = await generateApplicationKit(generationData)
+  } catch (error) {
+    if (error instanceof AIProviderGenerationError) {
+      return NextResponse.json({ error: error.message, provider: error.provider }, { status: 502 })
+    }
+    throw error
+  }
 
   // Delete old generated docs for this job
   await prisma.generatedDocument.deleteMany({ where: { jobId: id } })

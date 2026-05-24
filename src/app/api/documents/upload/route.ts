@@ -3,14 +3,27 @@ import { prisma } from '@/lib/prisma'
 import { parsePdfBuffer, parseDocxBuffer, saveUploadedFile, parseDocumentText } from '@/lib/pdf-parser'
 import { extractClaimsFromText } from '@/lib/claim-extractor'
 import { buildResumeEvidence } from '@/lib/evidence-graph'
+import { DOCUMENT_TYPE_COVER_LETTER, DOCUMENT_TYPE_RESUME, isCoverLetterDocumentType, isResumeDocumentType, normalizeDocumentType } from '@/lib/document-types'
+import { analyzeTemplateStructure } from '@/lib/template-analyzer'
 
 export const runtime = 'nodejs'
+
+function supportedFileType(filename: string, mimeType: string): 'pdf' | 'docx' | 'txt' | null {
+  const lower = filename.toLowerCase()
+  if (mimeType === 'application/pdf' || lower.endsWith('.pdf')) return 'pdf'
+  if (
+    mimeType.includes('word') ||
+    mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    lower.endsWith('.docx')
+  ) return 'docx'
+  if (mimeType === 'text/plain' || lower.endsWith('.txt')) return 'txt'
+  return null
+}
 
 export async function POST(req: Request) {
   let rawText = ''
   let filename = ''
   let mimeType = 'text/plain'
-  let filePath: string | undefined
 
   try {
     const contentType = req.headers.get('content-type') ?? ''
@@ -19,7 +32,7 @@ export async function POST(req: Request) {
       const formData = await req.formData()
       const file = formData.get('file') as File | null
       const label = (formData.get('label') as string | null) ?? ''
-      const type = (formData.get('type') as string | null) ?? 'resume'
+      const type = normalizeDocumentType(formData.get('type'))
 
       if (!file || file.size === 0) {
         return NextResponse.json({ error: 'No file provided' }, { status: 400 })
@@ -28,28 +41,33 @@ export async function POST(req: Request) {
       filename = file.name
       mimeType = file.type || 'application/octet-stream'
       const buffer = Buffer.from(await file.arrayBuffer())
+      const fileKind = supportedFileType(filename, mimeType)
 
       // Extract text based on mime type
-      if (mimeType === 'application/pdf' || filename.endsWith('.pdf')) {
+      if (fileKind === 'pdf') {
         try {
           rawText = await parsePdfBuffer(buffer)
         } catch (e) {
           return NextResponse.json({ error: `PDF parse error: ${e}. Paste text instead.`, fallback: true }, { status: 422 })
         }
-      } else if (mimeType.includes('word') || filename.endsWith('.docx')) {
+      } else if (fileKind === 'docx') {
         try {
           rawText = await parseDocxBuffer(buffer)
         } catch {
           return NextResponse.json({ error: 'DOCX parse failed. Paste text instead.', fallback: true }, { status: 422 })
         }
-      } else if (mimeType === 'text/plain' || filename.endsWith('.txt')) {
+      } else if (fileKind === 'txt') {
         rawText = buffer.toString('utf-8')
       } else {
         return NextResponse.json({ error: 'Unsupported file type. Upload PDF, DOCX, or TXT.' }, { status: 400 })
       }
 
+      if (!rawText.trim()) {
+        return NextResponse.json({ error: 'No text could be extracted from this file. Paste the document text instead.', fallback: true }, { status: 422 })
+      }
+
       // Save original file
-      filePath = await saveUploadedFile(buffer, filename)
+      await saveUploadedFile(buffer, filename)
 
       const parsedJson = parseDocumentText(rawText)
       const doc = await createDocument({ type, label: label || filename, filename, mimeType, rawText, parsedJson })
@@ -61,7 +79,7 @@ export async function POST(req: Request) {
     rawText = body.rawText ?? body.text ?? ''
     filename = body.filename ?? 'pasted.txt'
     mimeType = 'text/plain'
-    const type = body.type ?? 'resume'
+    const type = normalizeDocumentType(body.type)
     const label = body.label ?? filename
 
     if (!rawText.trim()) {
@@ -81,14 +99,21 @@ async function createDocument(data: {
   rawText: string; parsedJson: ReturnType<typeof parseDocumentText>
 }) {
   // Unset any existing defaults of this type
-  if (data.type === 'resume' || data.type === 'cover_letter') {
+  if (isResumeDocumentType(data.type) || isCoverLetterDocumentType(data.type)) {
     const hasDefault = await prisma.document.findFirst({ where: { type: data.type, isDefault: true } })
     if (!hasDefault) {
       // This will be default
     }
   }
 
-  const totalDocs = await prisma.document.count({ where: { type: data.type } })
+  const totalDocs = await prisma.document.count({
+    where: isCoverLetterDocumentType(data.type)
+      ? { type: { in: [DOCUMENT_TYPE_COVER_LETTER, 'cover_letter'] } }
+      : { type: data.type || DOCUMENT_TYPE_RESUME },
+  })
+
+  const docType = isResumeDocumentType(data.type) ? 'resume' : 'cover_letter'
+  const templateAnalysis = analyzeTemplateStructure(data.rawText, data.parsedJson, docType)
 
   const doc = await prisma.document.create({
     data: {
@@ -98,6 +123,7 @@ async function createDocument(data: {
       mimeType: data.mimeType,
       rawText: data.rawText,
       parsedJson: JSON.stringify(data.parsedJson),
+      templateAnalysisJson: JSON.stringify(templateAnalysis),
       isDefault: totalDocs === 0,
     },
   })
@@ -144,6 +170,7 @@ async function createDocument(data: {
   return {
     ...doc,
     parsedJson: data.parsedJson,
+    templateAnalysis,
     claimsExtracted: claims.length,
     resumeEvidenceExtracted: evidence.length,
     originalVersionId: version.id,

@@ -1,5 +1,11 @@
-import { writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
 import { uploadPath } from './storage'
+
+const execFileAsync = promisify(execFile)
 
 export interface ParsedDocument {
   rawText: string
@@ -21,9 +27,24 @@ export interface ParsedDocument {
 }
 
 export async function parsePdfBuffer(buffer: Buffer): Promise<string> {
-  const pdfParse = (await import('pdf-parse')).default
-  const data = await pdfParse(buffer)
-  return data.text ?? ''
+  try {
+    const pdfParse = (await import('pdf-parse')).default
+    const data = await pdfParse(buffer)
+    if (data.text?.trim()) return data.text
+  } catch {
+    // Fall back to the system extractor below. Some valid PDFs fail pdf-parse xref handling.
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'trebuchet-pdf-'))
+  const input = join(dir, 'input.pdf')
+  const output = join(dir, 'output.txt')
+  try {
+    writeFileSync(input, buffer)
+    await execFileAsync('pdftotext', ['-layout', input, output])
+    return readFileSync(output, 'utf-8')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 export async function parseDocxBuffer(buffer: Buffer): Promise<string> {
@@ -113,7 +134,8 @@ export function parseDocumentText(text: string): ParsedDocument['parsedJson'] {
       'Vue', 'Angular', 'SQL', 'CSS', 'HTML', 'Tailwind', 'Swift', 'Rust', 'C++',
     ]
     for (const kw of TECH_KEYWORDS) {
-      if (new RegExp(`\\b${kw.replace('.', '\\.')}\\b`, 'i').test(text)) {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
         result.skills.push(kw)
       }
     }
